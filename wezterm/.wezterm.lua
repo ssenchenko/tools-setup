@@ -157,9 +157,11 @@ wezterm.on("format-tab-title", function(tab, tabs, panes, cfg, hover, max_width)
   return " " .. label .. " "
 end)
 
--- Desktop notification when a task finishes in a pane you're NOT looking at.
--- The shell rings the bell after a long-running command (~/.zshrc); we raise a
--- toast only if that pane isn't the focused/active one.
+-- Desktop notification when something wants you back in a pane you're NOT
+-- looking at: a long-running command finishing (~/.zshrc), or Claude Code
+-- pausing for permission / an answer / finishing its turn (~/.config/claude/
+-- notify.sh). Both ring the bell after describing themselves in the `notify`
+-- user var; we raise a toast only if that pane isn't the focused/active one.
 wezterm.on("bell", function(window, pane)
   local active = window:active_pane()
   local viewing_this_pane = active ~= nil and active:pane_id() == pane:pane_id()
@@ -167,11 +169,20 @@ wezterm.on("bell", function(window, pane)
     return -- you're already watching this pane; no toast needed
   end
 
-  -- Exit status reported by the shell via a user var (see ~/.zshrc).
-  local status = pane:get_user_vars().cmd_status
-  local ok = (status == nil) or (status == "0")
-  local headline = ok and "✅ Task finished"
-    or ("❌ Task failed (exit " .. tostring(status) .. ")")
+  -- Who rang, as "<kind>|<detail>" in the `notify` user var.
+  local kind, detail = (pane:get_user_vars().notify or ""):match("^([^|]*)|(.*)$")
+  kind, detail = kind or "", detail or ""
+
+  local title, headline = "WezTerm", "🔔 Terminal bell"
+  if kind == "cmd" then
+    headline = (detail == "0") and "✅ Task finished"
+      or ("❌ Task failed (exit " .. detail .. ")")
+  elseif kind == "claude-waiting" then
+    title = "Claude Code"
+    headline = (detail ~= "") and ("🟡 " .. detail) or "🟡 Claude needs you"
+  elseif kind == "claude-done" then
+    title, headline = "Claude Code", "🤖 Claude finished"
+  end
 
   -- Working directory of the pane that rang (HOME shown as ~).
   local dir = "shell"
@@ -186,7 +197,7 @@ wezterm.on("bell", function(window, pane)
     dir = path
   end
 
-  window:toast_notification("WezTerm", headline .. "  •  " .. dir, nil, 6000)
+  window:toast_notification(title, headline .. "  •  " .. dir, nil, 6000)
 
   -- Flash the tab that rang until you switch to it.
   local mux_win = window:mux_window()

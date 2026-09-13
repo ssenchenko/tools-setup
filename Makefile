@@ -1,9 +1,10 @@
 # Dotfiles installer — copies configs from this repo to their live locations.
 #
-#   make install    # install everything (font + nvim + wezterm + zsh)
+#   make install    # install everything (font + nvim + wezterm + zsh + claude)
 #   make nvim       # just Neovim config
 #   make wezterm    # just WezTerm config
 #   make zsh        # just zsh + starship config
+#   make claude     # just the Claude Code pause/finish notifications
 #   make font       # just the terminal font
 #   make starship   # just the starship binary
 #
@@ -23,9 +24,9 @@ define install_file
 	@echo "  installed $(2)"
 endef
 
-.PHONY: install nvim wezterm zsh font starship
+.PHONY: install nvim wezterm zsh claude font starship
 
-install: font starship nvim wezterm zsh
+install: font starship nvim wezterm zsh claude
 	@echo "All configs installed."
 
 # Terminal font. The config references the family name "Cascadia Code NF";
@@ -85,3 +86,26 @@ zsh:
 		echo "  appended source line to ~/.zshrc"; \
 	fi
 	@echo "  note: the starship binary itself is installed by the 'starship' target"
+
+# Claude Code notifications: ring the terminal when Claude pauses for
+# permission / a question, or finishes its turn. The script does the talking
+# (see claude/notify.sh); here we only merge the two hooks that call it into
+# ~/.claude/settings.json, leaving every other setting in that file alone.
+CLAUDE_NOTIFY   := $(CONFIG)/claude/notify.sh
+CLAUDE_SETTINGS := $(HOME)/.claude/settings.json
+
+claude:
+	@echo "==> claude -> $(CLAUDE_NOTIFY)"
+	$(call install_file,$(REPO)/claude/notify.sh,$(CLAUDE_NOTIFY))
+	@chmod +x "$(CLAUDE_NOTIFY)"
+	@if ! command -v jq >/dev/null 2>&1; then \
+		echo "  WARNING: jq not found — cannot merge hooks into $(CLAUDE_SETTINGS)."; \
+		echo "           Install it ('brew install jq') and re-run 'make claude'."; \
+		exit 0; \
+	fi
+	@mkdir -p "$(HOME)/.claude"
+	@[ -s "$(CLAUDE_SETTINGS)" ] || echo '{}' > "$(CLAUDE_SETTINGS)"
+	@cp "$(CLAUDE_SETTINGS)" "$(CLAUDE_SETTINGS).bak"
+	@jq --arg cmd "$(CLAUDE_NOTIFY)" 'def others(ev): (ev // []) | map(select(((.hooks // []) | map(.command // "") | join(" ")) | contains("claude/notify.sh") | not)); def entry: {hooks: [{type: "command", command: $$cmd, async: true}]}; .hooks.Notification = (others(.hooks.Notification) + [entry]) | .hooks.Stop = (others(.hooks.Stop) + [entry])' "$(CLAUDE_SETTINGS).bak" > "$(CLAUDE_SETTINGS)"
+	@echo "  hooked Notification + Stop in $(CLAUDE_SETTINGS) (previous copy: .bak)"
+	@echo "  note: a running Claude Code session picks these up on /hooks or restart"

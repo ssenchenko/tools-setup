@@ -41,8 +41,8 @@ _notify_precmd() {
   local ret=$?   # exit status of the command that just finished (capture first!)
   if (( _notify_cmd_start > 0 )); then
     if (( SECONDS - _notify_cmd_start >= _NOTIFY_CMD_THRESHOLD )); then
-      # Report exit status to WezTerm as a user var, then ring the bell.
-      printf '\033]1337;SetUserVar=cmd_status=%s\033\\' "$(printf '%s' "$ret" | base64)"
+      # Say who's ringing (and how it went) via a user var, then ring the bell.
+      printf '\033]1337;SetUserVar=notify=%s\033\\' "$(printf 'cmd|%s' "$ret" | base64 | tr -d '\n')"
       printf '\a'
     fi
     _notify_cmd_start=0
