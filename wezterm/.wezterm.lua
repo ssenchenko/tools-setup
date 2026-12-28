@@ -157,31 +157,13 @@ wezterm.on("format-tab-title", function(tab, tabs, panes, cfg, hover, max_width)
   return " " .. label .. " "
 end)
 
--- Desktop notification when something wants you back in a pane you're NOT
--- looking at: a long-running command finishing (~/.zshrc), or Claude Code
--- pausing for permission / an answer / finishing its turn (~/.config/claude/
--- notify.sh). Both ring the bell after describing themselves in the `notify`
--- user var; we raise a toast only if that pane isn't the focused/active one.
-wezterm.on("bell", function(window, pane)
+-- Something wants you back in a pane: raise a toast and flash its tab until you
+-- switch to it. Does nothing if you're already looking at that pane.
+local function call_attention(window, pane, title, headline)
   local active = window:active_pane()
   local viewing_this_pane = active ~= nil and active:pane_id() == pane:pane_id()
   if viewing_this_pane and window:is_focused() then
     return -- you're already watching this pane; no toast needed
-  end
-
-  -- Who rang, as "<kind>|<detail>" in the `notify` user var.
-  local kind, detail = (pane:get_user_vars().notify or ""):match("^([^|]*)|(.*)$")
-  kind, detail = kind or "", detail or ""
-
-  local title, headline = "WezTerm", "🔔 Terminal bell"
-  if kind == "cmd" then
-    headline = (detail == "0") and "✅ Task finished"
-      or ("❌ Task failed (exit " .. detail .. ")")
-  elseif kind == "claude-waiting" then
-    title = "Claude Code"
-    headline = (detail ~= "") and ("🟡 " .. detail) or "🟡 Claude needs you"
-  elseif kind == "claude-done" then
-    title, headline = "Claude Code", "🤖 Claude finished"
   end
 
   -- Working directory of the pane that rang (HOME shown as ~).
@@ -210,6 +192,36 @@ wezterm.on("bell", function(window, pane)
       end
     end
   end
+end
+
+-- A long-running shell command finished: ~/.config/zsh/custom.zsh describes it
+-- as "cmd|<exit status>" in the `notify` user var, then rings the bell.
+wezterm.on("bell", function(window, pane)
+  local kind, detail = (pane:get_user_vars().notify or ""):match("^([^|]*)|(.*)$")
+  local headline = "🔔 Terminal bell"
+  if kind == "cmd" then
+    headline = (detail == "0") and "✅ Task finished"
+      or ("❌ Task failed (exit " .. detail .. ")")
+  end
+  call_attention(window, pane, "WezTerm", headline)
+end)
+
+-- Claude Code is waiting for your input: ~/.config/claude/notify.sh sets the
+-- `claude_input` user var to "<id>|<message>". Silent, and once per id.
+wezterm.on("user-var-changed", function(window, pane, name, value)
+  if name ~= "claude_input" then return end
+  local owner = pane:window()
+  if owner and owner:window_id() ~= window:window_id() then
+    return -- another window's pane; that window handles it
+  end
+
+  local id, message = value:match("^([^|]*)|(.*)$")
+  local key = "claude_input_" .. pane:pane_id()
+  if not id or wezterm.GLOBAL[key] == id then return end
+  wezterm.GLOBAL[key] = id
+
+  call_attention(window, pane, "Claude Code",
+    "🟡 " .. (message ~= "" and message or "Claude needs your input"))
 end)
 
 return config

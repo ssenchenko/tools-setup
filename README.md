@@ -21,7 +21,7 @@ make install
 | `nvim/`               | `~/.config/nvim/`                  | Neovim config (see [nvim/README.md](nvim/README.md)) |
 | `zsh/custom.zsh`      | `~/.config/zsh/custom.zsh`         | Shell aliases, keybindings, WezTerm integration    |
 | `zsh/starship.toml`   | `~/.config/starship.toml`          | Prompt                                             |
-| `claude/notify.sh`    | `~/.config/claude/notify.sh`       | Desktop toast when Claude Code pauses or finishes  |
+| `claude/notify.sh`    | `~/.config/claude/notify.sh`       | Silent toast when Claude Code needs your input     |
 | `git/delta.gitconfig` | `~/.config/git/delta.gitconfig` \* | Side-by-side syntax-highlighted `git diff`         |
 
 \* Not installed by `make` — see [git diff](#git-diff) below.
@@ -111,25 +111,22 @@ everything else.
 
 ## Claude Code notifications
 
-`make claude` extends the same toast to Claude Code, so you get pinged when it
-*pauses* — not only when a command finishes:
+`make wezterm claude` gives you a silent desktop toast and a flashing tab when
+Claude Code is blocked waiting for your input: a permission request, a question
+with choices, a plan to approve, or a form from an MCP server.
 
-| When | Toast |
-| ---- | ----- |
-| Claude wants permission, or asks you something | 🟡 + the prompt text |
-| Claude finishes its turn | 🤖 Claude finished |
+- **Once per prompt**, about 6 seconds after it appears (Claude Code's own
+  delay; typing in the meantime postpones it).
+- **Not for output.** Finishing a turn or sitting idle triggers nothing, and
+  neither does a question Claude merely writes at the end of a reply.
+- **Not if you're looking.** Nothing happens when that pane is focused, and the
+  tab stops flashing once you switch to it.
 
-It works through two of Claude Code's hooks, `Notification` and `Stop`, merged
-into `~/.claude/settings.json` (everything else in that file is left alone, and
-the previous version is kept as `settings.json.bak`). Both run
-`~/.config/claude/notify.sh`.
-
-The one wrinkle: Claude Code runs hooks without a controlling terminal, so the
-script can't just `printf` to `/dev/tty`. It asks `wezterm cli list` for the tty
-behind its own pane (`$WEZTERM_PANE`) and writes the escape sequences there —
-a `notify` user var saying what happened, then the bell. From that point on it's
-the same path as a long-running command: no toast if you're already watching
-that pane, and the tab flashes until you look.
+It is one `Notification` hook, merged into `~/.claude/settings.json` (the rest of
+that file is left alone; the previous version is kept as `settings.json.bak`),
+that runs `~/.config/claude/notify.sh`. The script needs `jq`. It sets a
+`claude_input` user var on the pane, and WezTerm's `user-var-changed` handler
+does the rest. No bell is involved.
 
 A Claude Code session that was already running picks up new hooks on `/hooks`
 or restart.

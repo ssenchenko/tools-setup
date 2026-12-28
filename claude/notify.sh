@@ -1,56 +1,39 @@
 #!/bin/sh
-# Tell the terminal that Claude Code paused for you, or finished its turn.
+# Tell WezTerm that Claude Code is blocked on a prompt only you can answer:
+# a permission request, a question, a plan to approve, or an MCP form.
 #
-# Wired to Claude Code's Notification and Stop hooks by `make claude`, which
-# merges them into ~/.claude/settings.json.
+# Wired to Claude Code's Notification hook by `make claude`. Everything else
+# Claude reports (finished a turn, sat idle for a minute, ...) is ignored.
 #
-# Claude Code runs hooks without a controlling terminal, so `printf > /dev/tty`
-# fails here. Instead we look up the tty behind our own WezTerm pane and write
-# the escape sequences to it: a `notify` user var describing what happened,
-# then the bell. WezTerm's `bell` handler (~/.wezterm.lua) turns that into a
-# desktop toast + tab flash when you're not already looking at that pane.
+# Claude Code runs hooks without a controlling terminal, so we look up the tty
+# behind our own WezTerm pane and set the `claude_input` user var there. The
+# `user-var-changed` handler in ~/.wezterm.lua turns that into one toast + a tab
+# flash. No bell is rung: it is audible in some setups, and carries no identity,
+# so it can't be told apart from any other beep in the same pane.
 
 set -u
 
+command -v jq >/dev/null 2>&1 || exit 0
 payload=$(cat)
 
-if command -v jq >/dev/null 2>&1; then
-  event=$(printf '%s' "$payload" | jq -r '.hook_event_name // ""')
-  message=$(printf '%s' "$payload" | jq -r '(.message // "") | gsub("\\s+"; " ") | .[0:140]')
-else
-  # Good enough without jq: both fields are plain strings in the hook payload.
-  event=$(printf '%s' "$payload" | sed -n 's/.*"hook_event_name" *: *"\([^"]*\)".*/\1/p')
-  message=$(printf '%s' "$payload" | sed -n 's/.*"message" *: *"\([^"]*\)".*/\1/p')
-fi
-
-case "$event" in
-  Stop) kind=claude-done; message= ;;
-  *)    kind=claude-waiting ;;
+# The hook's matcher filters too; checking here as well keeps sessions that
+# still run an older hook configuration quiet.
+case "$(printf '%s' "$payload" | jq -r '.notification_type // ""')" in
+  permission_prompt | elicitation_dialog | elicitation_url_dialog) ;;
+  *) exit 0 ;;
 esac
+message=$(printf '%s' "$payload" | jq -r '(.message // "") | gsub("\\s+"; " ") | .[0:140]')
 
 # The pane's tty. WEZTERM_PANE is exported into every pane by WezTerm itself.
-tty_path=
 case "${WEZTERM_PANE:-}" in
-  '' | *[!0-9]*) ;;
-  *)
-    tty_path=$(wezterm cli list --format json 2>/dev/null |
-      jq -r --argjson pane "$WEZTERM_PANE" \
-        'map(select(.pane_id == $pane)) | .[0].tty_name // ""' 2>/dev/null)
-    ;;
+  '' | *[!0-9]*) exit 0 ;;
 esac
-
-# Fallback for non-WezTerm terminals: the tty of whoever spawned this hook.
-if [ -z "$tty_path" ]; then
-  parent_tty=$(ps -o tty= -p "${PPID:-0}" 2>/dev/null | tr -d '[:space:]')
-  case "$parent_tty" in
-    '' | '??') ;;
-    /dev/*) tty_path="$parent_tty" ;;
-    *) tty_path="/dev/$parent_tty" ;;
-  esac
-fi
-
+tty_path=$(wezterm cli list --format json 2>/dev/null |
+  jq -r --argjson pane "$WEZTERM_PANE" \
+    'map(select(.pane_id == $pane)) | .[0].tty_name // ""' 2>/dev/null)
 [ -n "$tty_path" ] && [ -w "$tty_path" ] || exit 0
 
-encoded=$(printf '%s|%s' "$kind" "$message" | base64 | tr -d '\n')
-printf '\033]1337;SetUserVar=notify=%s\033\\\a' "$encoded" >"$tty_path" 2>/dev/null || true
+# "<id>|<message>": the id is unique per prompt, so WezTerm can drop duplicates.
+encoded=$(printf '%s-%s|%s' "$(date +%s)" "$$" "$message" | base64 | tr -d '\n')
+printf '\033]1337;SetUserVar=claude_input=%s\033\\' "$encoded" >"$tty_path" 2>/dev/null || true
 exit 0

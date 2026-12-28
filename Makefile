@@ -4,7 +4,7 @@
 #   make nvim       # just Neovim config
 #   make wezterm    # just WezTerm config
 #   make zsh        # just zsh + starship config
-#   make claude     # just the Claude Code pause/finish notifications
+#   make claude     # just the Claude Code input-needed notifications
 #   make font       # just the terminal font
 #   make starship   # just the starship binary
 #
@@ -87,12 +87,13 @@ zsh:
 	fi
 	@echo "  note: the starship binary itself is installed by the 'starship' target"
 
-# Claude Code notifications: ring the terminal when Claude pauses for
-# permission / a question, or finishes its turn. The script does the talking
-# (see claude/notify.sh); here we only merge the two hooks that call it into
-# ~/.claude/settings.json, leaving every other setting in that file alone.
+# Claude Code notifications: a silent toast + tab flash when Claude is waiting
+# for your input. The script does the talking (see claude/notify.sh); here we
+# only merge the hook that calls it into ~/.claude/settings.json, leaving every
+# other setting in that file alone. Needs the `wezterm` target's config too.
 CLAUDE_NOTIFY   := $(CONFIG)/claude/notify.sh
 CLAUDE_SETTINGS := $(HOME)/.claude/settings.json
+CLAUDE_MATCHER  := permission_prompt|elicitation_dialog|elicitation_url_dialog
 
 claude:
 	@echo "==> claude -> $(CLAUDE_NOTIFY)"
@@ -106,6 +107,7 @@ claude:
 	@mkdir -p "$(HOME)/.claude"
 	@[ -s "$(CLAUDE_SETTINGS)" ] || echo '{}' > "$(CLAUDE_SETTINGS)"
 	@cp "$(CLAUDE_SETTINGS)" "$(CLAUDE_SETTINGS).bak"
-	@jq --arg cmd "$(CLAUDE_NOTIFY)" 'def others(ev): (ev // []) | map(select(((.hooks // []) | map(.command // "") | join(" ")) | contains("claude/notify.sh") | not)); def entry: {hooks: [{type: "command", command: $$cmd, async: true}]}; .hooks.Notification = (others(.hooks.Notification) + [entry]) | .hooks.Stop = (others(.hooks.Stop) + [entry])' "$(CLAUDE_SETTINGS).bak" > "$(CLAUDE_SETTINGS)"
-	@echo "  hooked Notification + Stop in $(CLAUDE_SETTINGS) (previous copy: .bak)"
+	@# Drop our entry from every event it was ever hooked to, then add the one we want.
+	@jq --arg cmd "$(CLAUDE_NOTIFY)" --arg matcher "$(CLAUDE_MATCHER)" 'def ours: any(.hooks[]?; (.command // "") | contains("claude/notify.sh")); .hooks = ((.hooks // {}) | with_entries(select((.value | length) == 0 or (.value | all(ours) | not)) | .value |= map(select(ours | not)))) | .hooks.Notification += [{matcher: $$matcher, hooks: [{type: "command", command: $$cmd, async: true}]}]' "$(CLAUDE_SETTINGS).bak" > "$(CLAUDE_SETTINGS)" || { cp "$(CLAUDE_SETTINGS).bak" "$(CLAUDE_SETTINGS)"; echo "  ERROR: could not merge the hook; settings left unchanged"; exit 1; }
+	@echo "  hooked Notification in $(CLAUDE_SETTINGS) (previous copy: .bak)"
 	@echo "  note: a running Claude Code session picks these up on /hooks or restart"
