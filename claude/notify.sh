@@ -1,14 +1,14 @@
 #!/bin/sh
-# Tell the terminal that Claude Code needs you, or finished its turn.
+# Tell the terminal that Claude Code paused for you, or finished its turn.
 #
 # Wired to Claude Code's Notification and Stop hooks by `make claude`, which
 # merges them into ~/.claude/settings.json.
 #
 # Claude Code runs hooks without a controlling terminal, so `printf > /dev/tty`
-# fails here. Instead we look up the tty behind our own WezTerm pane and set the
-# `notify` user var there. WezTerm's `user-var-changed` handler (~/.wezterm.lua)
-# turns that into a desktop toast + tab flash when you're not already looking
-# at that pane. No bell and no sound: the var alone is the signal.
+# fails here. Instead we look up the tty behind our own WezTerm pane and write
+# the escape sequences to it: a `notify` user var describing what happened,
+# then the bell. WezTerm's `bell` handler (~/.wezterm.lua) turns that into a
+# desktop toast + tab flash when you're not already looking at that pane.
 
 set -u
 
@@ -51,8 +51,6 @@ fi
 
 [ -n "$tty_path" ] && [ -w "$tty_path" ] || exit 0
 
-# "<kind>|<message>|<epoch>": the epoch makes every payload differ, so WezTerm
-# fires user-var-changed even when the same event happens twice in a row.
-encoded=$(printf '%s|%s|%s' "$kind" "$message" "$(date +%s)" | base64 | tr -d '\n')
-printf '\033]1337;SetUserVar=notify=%s\033\\' "$encoded" >"$tty_path" 2>/dev/null || true
+encoded=$(printf '%s|%s' "$kind" "$message" | base64 | tr -d '\n')
+printf '\033]1337;SetUserVar=notify=%s\033\\\a' "$encoded" >"$tty_path" 2>/dev/null || true
 exit 0
