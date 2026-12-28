@@ -112,24 +112,24 @@ everything else.
 ## Claude Code notifications
 
 `make claude` extends the same toast to Claude Code, so you get pinged when it
-*pauses* — not only when a command finishes:
+needs you — not only when a command finishes:
 
-| When | Toast |
-| ---- | ----- |
-| Claude wants permission, or asks you something | 🟡 + the prompt text |
-| Claude finishes its turn | 🤖 Claude finished |
+| When | Toast | Tab |
+| ---- | ----- | --- |
+| Claude wants permission, or asks you something | 🟡 + the prompt text | flashes |
+| Claude finishes its turn | 🤖 Claude finished | flashes |
 
 It works through two of Claude Code's hooks, `Notification` and `Stop`, merged
 into `~/.claude/settings.json` (everything else in that file is left alone, and
 the previous version is kept as `settings.json.bak`). Both run
 `~/.config/claude/notify.sh`.
 
-The one wrinkle: Claude Code runs hooks without a controlling terminal, so the
-script can't just `printf` to `/dev/tty`. It asks `wezterm cli list` for the tty
-behind its own pane (`$WEZTERM_PANE`) and writes the escape sequences there —
-a `notify` user var saying what happened, then the bell. From that point on it's
-the same path as a long-running command: no toast if you're already watching
-that pane, and the tab flashes until you look.
+Claude Code runs hooks without a controlling terminal, so the script can't just
+`printf` to `/dev/tty`. It asks `wezterm cli list` for the tty behind its own
+pane (`$WEZTERM_PANE`) and sets a `notify` user var there. WezTerm's
+`user-var-changed` handler then raises the toast and flashes the tab. No bell
+is rung, so there is no sound. The toast is skipped if you're already looking
+at that pane, and the tab keeps flashing until you switch to it.
 
 A Claude Code session that was already running picks up new hooks on `/hooks`
 or restart.

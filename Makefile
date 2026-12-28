@@ -87,8 +87,8 @@ zsh:
 	fi
 	@echo "  note: the starship binary itself is installed by the 'starship' target"
 
-# Claude Code notifications: ring the terminal when Claude pauses for
-# permission / a question, or finishes its turn. The script does the talking
+# Claude Code notifications: flag the WezTerm tab when Claude needs input
+# (permission / a question) or finishes its turn. The script does the talking
 # (see claude/notify.sh); here we only merge the two hooks that call it into
 # ~/.claude/settings.json, leaving every other setting in that file alone.
 CLAUDE_NOTIFY   := $(CONFIG)/claude/notify.sh
